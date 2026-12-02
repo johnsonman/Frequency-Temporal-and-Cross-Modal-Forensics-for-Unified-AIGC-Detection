@@ -136,6 +136,7 @@
       <a href="#neural">Neural</a>
       <a href="#method">Method</a>
       <a href="https://github.com/johnsonman/Frequency-Temporal-and-Cross-Modal-Forensics-for-Unified-AIGC-Detection">Repository ↗</a>
+      <button class="btn" id="langBtn" style="padding:3px 10px;font-size:12.5px">中文</button>
     </nav>
   </div>
 </header>
@@ -378,6 +379,10 @@
    ============================================================ */
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ---------- language ---------- */
+var LANG = "en";
+const L = (en, zh) => (LANG === "zh" ? zh : en);
 
 function makeCanvas(cv, w, h) {
   cv.width = w; cv.height = h;
@@ -645,9 +650,9 @@ function paintImageResult(h, out) {
   const thr = parseFloat($("thr").value);
   const p = out.p;
   const isAI = p > thr;
-  $("imgVerdict").textContent = isAI ? "Likely AI-generated" : "Likely real";
+  $("imgVerdict").textContent = isAI ? L("Likely AI-generated", "疑似 AI 生成") : L("Likely real", "疑似真实");
   $("imgVerdict").style.color = isAI ? "var(--fake)" : "var(--real)";
-  $("imgProb").textContent = `p(AI) = ${p.toFixed(3)}  ·  threshold ${thr.toFixed(2)}  ·  margin ${(p - thr >= 0 ? "+" : "")}${(p - thr).toFixed(3)}`;
+  $("imgProb").textContent = `p(AI) = ${p.toFixed(3)}  ·  ${L("threshold", "阈值")} ${thr.toFixed(2)}  ·  ${L("margin", "余量")} ${(p - thr >= 0 ? "+" : "")}${(p - thr).toFixed(3)}`;
   $("imgGauge").style.width = (p * 100).toFixed(1) + "%";
 
   $("f_freq").textContent = h.freq.toFixed(4);
@@ -879,7 +884,7 @@ function drawSpectrogram(melSpec) {
 
 function paintAudioResult(h, out) {
   const p = out.p, isAI = p > 0.5;
-  $("audVerdict").textContent = isAI ? "Likely synthetic" : "Likely real";
+  $("audVerdict").textContent = isAI ? L("Likely synthetic", "疑似合成") : L("Likely real", "疑似真实");
   $("audVerdict").style.color = isAI ? "var(--fake)" : "var(--real)";
   $("audProb").textContent = `p(AI) = ${p.toFixed(3)}`;
   $("audGauge").style.width = (p * 100).toFixed(1) + "%";
@@ -902,11 +907,12 @@ function paintAudioResult(h, out) {
 }
 
 async function loadAudio(file) {
-  $("audMeta").textContent = "Decoding…";
+  $("audMeta").textContent = L("Decoding…", "正在解码…");
   const y = await decodeAudio(file);
   const h = analyzeAudio(y);
   drawSpectrogram(h.melSpec);
-  paintAudioResult(h, scoreAudio(h));
+  window.__lastAudio = { h, out: scoreAudio(h) };
+  paintAudioResult(h, window.__lastAudio.out);
   $("audMeta").textContent = `${file.name} · ${(y.length / SR).toFixed(1)} s @16 kHz · ${(file.size / 1024).toFixed(0)} KB`;
   $("audReset").disabled = false;
 }
@@ -929,18 +935,18 @@ function dropZone(el, inputEl, handler) {
 }
 
 dropZone($("imgDrop"), "imgInput", (f) => {
-  loadImage(f).catch((err) => { $("imgMeta").textContent = "Failed: " + err.message; });
+  loadImage(f).catch((err) => { $("imgMeta").textContent = L("Failed: ", "失败：") + err.message; });
 });
 dropZone($("audDrop"), "audInput", (f) => {
-  loadAudio(f).catch((err) => { $("audMeta").textContent = "Failed: " + err.message; });
+  loadAudio(f).catch((err) => { $("audMeta").textContent = L("Failed: ", "失败：") + err.message; });
 });
 
 $("imgReset").addEventListener("click", () => {
   ["cvSrc", "cvSrm", "cvFft"].forEach((id) => {
     const cv = $(id); const c = cv.getContext("2d"); c.clearRect(0, 0, cv.width, cv.height);
   });
-  $("imgMeta").textContent = "No image loaded";
-  $("imgVerdict").textContent = "Awaiting input";
+  $("imgMeta").textContent = L("No image loaded", "未加载图片");
+  $("imgVerdict").textContent = L("Awaiting input", "等待输入");
   $("imgVerdict").style.color = "var(--tx)";
   $("imgProb").textContent = "p(AI) = —";
   $("imgGauge").style.width = "0%";
@@ -952,8 +958,8 @@ $("imgReset").addEventListener("click", () => {
 
 $("audReset").addEventListener("click", () => {
   const cv = $("cvSpec"); cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
-  $("audMeta").textContent = "No audio loaded";
-  $("audVerdict").textContent = "Awaiting input";
+  $("audMeta").textContent = L("No audio loaded", "未加载音频");
+  $("audVerdict").textContent = L("Awaiting input", "等待输入");
   $("audVerdict").style.color = "var(--tx)";
   $("audProb").textContent = "p(AI) = —";
   $("audGauge").style.width = "0%";
@@ -1000,9 +1006,9 @@ async function loadOrtRuntime() {
 
 async function loadNeuralModel() {
   if (nnSession) return nnSession;
-  nnStatus("loading runtime…");
+  nnStatus(L("loading runtime…", "正在加载运行时…"));
   const ort = await loadOrtRuntime();
-  nnStatus("downloading 23 MB…");
+  nnStatus(L("downloading 23 MB…", "正在下载 23 MB…"));
   const t0 = performance.now();
   try {
     nnSession = await ort.InferenceSession.create(NN_MODEL_URL, { executionProviders: ["webgpu"] });
@@ -1012,11 +1018,11 @@ async function loadNeuralModel() {
     nnBackend = "WASM (CPU)";
   }
   const sec = ((performance.now() - t0) / 1000).toFixed(1);
-  nnStatus("ready · " + nnBackend, "var(--real)");
+  nnStatus(L("ready · ", "已就绪 · ") + nnBackend, "var(--real)");
   $("nnBackend").textContent = nnBackend;
-  $("nnVerdict").textContent = "Ready — drop an image";
+  $("nnVerdict").textContent = L("Ready — drop an image", "已就绪 —— 请拖入图片");
   $("nnVerdict").style.color = "var(--tx)";
-  $("nnMeta").textContent = `model ready in ${sec} s`;
+  $("nnMeta").textContent = L(`model ready in ${sec} s`, `模型 ${sec} 秒内就绪`);
   return nnSession;
 }
 
@@ -1111,26 +1117,212 @@ async function runNeural(file) {
   const sum = ex.reduce((a, b) => a + b, 0);
   const pReal = ex[0] / sum, pAi = ex[1] / sum;
 
-  const isAI = pAi > 0.5;
-  $("nnVerdict").textContent = isAI ? "AI-generated" : "Real";
-  $("nnVerdict").style.color = isAI ? "var(--fake)" : "var(--real)";
-  $("nnProb").textContent = `p(AI) = ${pAi.toFixed(4)}  ·  p(real) = ${pReal.toFixed(4)}`;
-  $("nnGauge").style.width = (pAi * 100).toFixed(1) + "%";
-  $("nnLatency").textContent = ms + " ms · " + nnBackend;
+  renderNeural(pAi, pReal, ms);
   $("nnMeta").textContent = `${file.name} · ${img.width}×${img.height} · ${(file.size / 1024).toFixed(0)} KB`;
   window.__lastNeural = { pAi, pReal, logits, backend: nnBackend, ms };
 }
 
+function renderNeural(pAi, pReal, ms) {
+  const isAI = pAi > 0.5;
+  $("nnVerdict").textContent = isAI ? L("AI-generated", "AI 生成") : L("Real", "真实");
+  $("nnVerdict").style.color = isAI ? "var(--fake)" : "var(--real)";
+  $("nnProb").textContent = `p(AI) = ${pAi.toFixed(4)}  ·  ${L("p(real)", "p(真实)")} = ${pReal.toFixed(4)}`;
+  $("nnGauge").style.width = (pAi * 100).toFixed(1) + "%";
+  $("nnLatency").textContent = ms + " ms · " + nnBackend;
+}
+
 $("nnLoad").addEventListener("click", () => {
   loadNeuralModel().catch((e) => {
-    nnStatus("load failed", "var(--fake)");
-    $("nnMeta").textContent = "Load error: " + e.message;
+    nnStatus(L("load failed", "加载失败"), "var(--fake)");
+    $("nnMeta").textContent = L("Load error: ", "加载错误：") + e.message;
   });
 });
 
 dropZone($("nnDrop"), "nnInput", (f) => {
-  runNeural(f).catch((err) => { $("nnMeta").textContent = "Inference failed: " + err.message; });
+  runNeural(f).catch((err) => { $("nnMeta").textContent = L("Inference failed: ", "推理失败：") + err.message; });
 });
+</script>
+<script>
+/* ============================================================
+   Bilingual switch (EN / 中文)
+   ============================================================ */
+(function () {
+  const ZH = {
+    "AIGC Forensics": "AIGC 取证",
+    "/ browser demo": "/ 浏览器演示",
+    "Image": "图像",
+    "Audio": "音频",
+    "Neural": "神经",
+    "Method": "方法",
+    "Repository ↗": "代码仓库 ↗",
+    "Client-side forensics · no upload · no server": "端侧取证 · 不上传 · 无需服务器",
+    "Frequency–Temporal & Cross-Modal Forensics": "频率–时间与跨模态取证",
+    "interactive heuristic demo": "交互式启发式演示",
+    "Drop an image or an audio clip and this page computes the same feature families used by": "拖入图片或音频，本页会用 Web Audio 与 canvas 像素，直接在浏览器内计算与",
+    "— FFT high-frequency ratio, SRM residual statistics, local variance, JPEG blockiness, colour entropy, spectral flatness, zero-crossing rate and MFCC statistics — directly in your browser with Web Audio and canvas pixels.": "相同的特征族：FFT 高频能量比、SRM 残差统计、局部方差、JPEG 块效应、颜色熵、谱平坦度、过零率与 MFCC 统计。",
+    "Scope.": "范围说明。",
+    "The image and audio cards below are the calibrated": "下方图像与音频卡片是校准后的",
+    "heuristic": "启发式",
+    "baseline. The": "基线；",
+    "card additionally runs the trained DeiT-Small classifier as a 23 MB INT8 ONNX model through WebGPU (WASM fallback) — still entirely client-side. CLIP ViT-B/16, Wav2Vec2, cross-modal consistency and the gated fusion head require PyTorch and are not shipped to the browser.": "卡片还额外通过 WebGPU（WASM 回退）在浏览器内运行训练好的 DeiT-Small 分类器（INT8 ONNX，23 MB），依然完全本地。CLIP ViT-B/16、Wav2Vec2、跨模态一致性与门控融合头需要 PyTorch，不随页面下发。",
+
+    "Image forensics": "图像取证",
+    "JPEG / PNG / WebP — analysed at 512 px on the long side": "JPEG / PNG / WebP —— 按长边 512 px 分析",
+    "1 · Input": "1 · 输入",
+    "Drop an image here": "将图片拖到这里",
+    "or click to choose a file · nothing leaves this tab": "或点击选择文件 · 数据不会离开本标签页",
+    "No image loaded": "未加载图片",
+    "Clear": "清除",
+    "Source (resized)": "原图（已缩放）",
+    "SRM residual ×8": "SRM 残差 ×8",
+    "FFT log-magnitude": "FFT 对数幅度",
+    "2 · Heuristic decision": "2 · 启发式判定",
+    "Awaiting input": "等待输入",
+    "p(AI) = —": "p(AI) = —",
+    "real": "真实",
+    "AI-generated": "AI 生成",
+    "Decision threshold": "判定阈值",
+    "Feature": "特征",
+    "Value": "数值",
+    "Weight": "权重",
+    "FFT high/low energy ratio": "FFT 高/低频能量比",
+    "SRM residual std / mean": "SRM 残差 标准差/均值",
+    "Local variance ratio": "局部方差比",
+    "8×8 blockiness": "8×8 块效应",
+    "Colour entropy (normalised)": "颜色熵（归一化）",
+    "“Weight” shows each term’s contribution to the aggregated score, mapped through the same piecewise rules as the Python baseline.": "“权重”展示各项对综合得分的贡献，映射规则与 Python 基线中的分段函数一致。",
+
+    "Audio forensics": "音频取证",
+    "WAV / MP3 / M4A / OGG — decoded to 16 kHz mono": "WAV / MP3 / M4A / OGG —— 解码为 16 kHz 单声道",
+    "Drop an audio clip here": "将音频拖到这里",
+    "or click to choose a file · decoded locally with Web Audio": "或点击选择文件 · 用 Web Audio 本地解码",
+    "No audio loaded": "未加载音频",
+    "Log-Mel / linear STFT spectrogram (0–8 kHz shown)": "Log-Mel / 线性 STFT 语谱图（显示 0–8 kHz）",
+    "synthetic": "合成",
+    "Spectral flatness": "谱平坦度",
+    "ZCR mean": "过零率均值",
+    "ZCR std / mean": "过零率 标准差/均值",
+    "Spectral centroid (Hz)": "谱质心（Hz）",
+    "Spectral roll-off 85 % (Hz)": "85% 谱滚降（Hz）",
+    "MFCC |mean| · std ratio": "MFCC |均值| · 标准差比",
+    "Spectral flatness is the strongest single cue: codec- and synthesis-heavy audio tends to have a flatter envelope, while natural speech keeps pronounced harmonic peaks.": "谱平坦度是最强的单一线索：经过编解码与合成处理的音频包络通常更平坦，而自然语音保留明显的谐波峰。",
+
+    "Neural branch · DeiT-Small": "神经分支 · DeiT-Small",
+    "trained weights · INT8 ONNX · onnxruntime-web": "已训练权重 · INT8 ONNX · onnxruntime-web",
+    "1 · Load model": "1 · 加载模型",
+    "23.3 MB quantised DeiT-Small. Downloaded once, cached by the browser, and every inference runs locally — the image is never uploaded.": "经过量化的 DeiT-Small，23.3 MB。只需下载一次并由浏览器缓存，所有推理均在本地完成 —— 图片不会上传。",
+    "Load model": "加载模型",
+    "not loaded": "未加载",
+    "Drop an image for neural inference": "拖入图片进行神经推理",
+    "load the model first · 224×224 stretch resize": "请先加载模型 · 拉伸缩放到 224×224",
+    "No image analysed": "未分析图片",
+    "2 · Neural decision": "2 · 神经判定",
+    "Model not loaded": "模型未加载",
+    "Backend": "后端",
+    "Weights": "权重体积",
+    "Checkpoint validation accuracy": "检查点验证准确率",
+    "INT8 vs FP32, 33 test images": "INT8 与 FP32 对比（33 张测试图）",
+    "100 % class agreement": "分类 100% 一致",
+    "Browser vs PyTorch, 33 test images": "浏览器与 PyTorch 对比（33 张测试图）",
+    "100 % · mean |Δp| 0.018": "100% · 平均 |Δp| 0.018",
+    "This is the trained neural branch; the sections above are the heuristic baseline.": "这里展示的是训练好的神经分支；上方各区块为启发式基线。",
+
+    "What runs where": "各部分的运行位置",
+    "browser demo vs. the full pipeline": "浏览器演示 vs. 完整流程",
+    "In this page": "本页内运行",
+    "Image · FFT radial energy split": "图像 · FFT 径向能量划分",
+    "Image · SRM high-pass residual": "图像 · SRM 高通残差",
+    "Image · local variance": "图像 · 局部方差",
+    "Image · blockiness / colour entropy": "图像 · 块效应 / 颜色熵",
+    "Audio · STFT / flatness / ZCR": "音频 · STFT / 平坦度 / 过零率",
+    "Audio · centroid / roll-off / MFCC": "音频 · 质心 / 滚降 / MFCC",
+    "DeiT-Small classifier (trained)": "DeiT-Small 分类器（已训练）",
+    "Not in this page": "不在本页运行",
+    "CLIP ViT-B/16 image & video branches": "CLIP ViT-B/16 图像与视频分支",
+    "Wav2Vec2 audio branch": "Wav2Vec2 音频分支",
+    "Multi-scale fusion (L3/L6/L12)": "多尺度融合（L3/L6/L12）",
+    "Cross-modal consistency + gated fusion": "跨模态一致性 + 门控融合",
+    "Calibrated decision thresholds": "校准后的判定阈值",
+    "3×3 convolution": "3×3 卷积",
+    "separable Gaussian σ=5": "可分离高斯 σ=5",
+    "pixel + histogram": "像素 + 直方图",
+    "1024-pt Hann, hop 512": "1024 点 Hann 窗，帧移 512",
+    "40 mel bands, DCT-II": "40 个 mel 滤波器组，DCT-II",
+    "Run": "运行",
+    "for the complete multimodal detector, or": "以使用完整多模态检测器，或运行",
+    "for the 12-panel per-module decomposition.": "以生成 12 面板逐模块分解图。",
+    "Frequency–Temporal and Cross-Modal Forensics for Unified AIGC Detection · MIT": "统一 AIGC 检测的频率–时间与跨模态取证 · MIT"
+  };
+
+  const TITLES = {
+    en: "Frequency-Temporal & Cross-Modal Forensics — Live Demo",
+    zh: "频率–时间与跨模态取证 —— 在线演示"
+  };
+
+  const original = new WeakMap();
+  const SKIP = new Set(["SCRIPT", "STYLE", "CODE"]);
+
+  function collect() {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const parent = node.parentElement;
+        if (!parent) return NodeFilter.FILTER_REJECT;
+        if (SKIP.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
+        if (parent.closest("[data-noi18n]")) return NodeFilter.FILTER_REJECT;
+        if (!node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    return nodes;
+  }
+
+  function translateTo(lang) {
+    for (const node of collect()) {
+      if (!original.has(node)) original.set(node, node.nodeValue);
+      if (lang === "zh") {
+        const key = node.nodeValue.trim().replace(/\s+/g, " ");
+        const zh = ZH[key];
+        if (!zh) continue;
+        const lead = node.nodeValue.match(/^\s*/)[0];
+        const tail = node.nodeValue.match(/\s*$/)[0];
+        node.nodeValue = lead + zh + tail;
+      } else {
+        node.nodeValue = original.get(node);
+      }
+    }
+  }
+
+  function applyLang(lang, persist) {
+    LANG = lang;
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    document.title = TITLES[lang];
+    translateTo(lang);
+    const btn = document.getElementById("langBtn");
+    btn.textContent = lang === "zh" ? "EN" : "中文";
+    btn.title = lang === "zh" ? "Switch to English" : "切换到中文";
+
+    /* re-render results already on screen in the new language */
+    if (window.__lastImage) paintImageResult(window.__lastImage.h, window.__lastImage.out);
+    if (window.__lastAudio) paintAudioResult(window.__lastAudio.h, window.__lastAudio.out);
+    if (window.__lastNeural) renderNeural(window.__lastNeural.pAi, window.__lastNeural.pReal, window.__lastNeural.ms);
+
+    if (persist) {
+      try { localStorage.setItem("aigc-lang", lang); } catch (e) {}
+    }
+  }
+
+  window.applyPageLang = applyLang;
+
+  document.getElementById("langBtn").addEventListener("click", () => {
+    applyLang(LANG === "zh" ? "en" : "zh", true);
+  });
+
+  let saved = null;
+  try { saved = localStorage.getItem("aigc-lang"); } catch (e) {}
+  if (saved === "zh") applyLang("zh", false);
+})();
 </script>
 </body>
 </html>
