@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -133,6 +133,7 @@
     <nav>
       <a href="#image">Image</a>
       <a href="#audio">Audio</a>
+      <a href="#neural">Neural</a>
       <a href="#method">Method</a>
       <a href="https://github.com/johnsonman/Frequency-Temporal-and-Cross-Modal-Forensics-for-Unified-AIGC-Detection">Repository ↗</a>
     </nav>
@@ -149,9 +150,10 @@
     rate and MFCC statistics — directly in your browser with Web Audio and canvas pixels.
   </p>
   <div class="note">
-    <strong>Scope.</strong> This is the calibrated <em>heuristic</em> baseline, not the neural detector.
-    CLIP ViT-B/16, Wav2Vec2 and the gated fusion head require PyTorch and several hundred MB of weights;
-    they are not shipped to the browser. Use <span class="mono">run_gui.py</span> locally for the full model.
+    <strong>Scope.</strong> The image and audio cards below are the calibrated <em>heuristic</em> baseline.
+    The <em>Neural</em> card additionally runs the trained DeiT-Small classifier as a 23 MB INT8 ONNX
+    model through WebGPU (WASM fallback) — still entirely client-side. CLIP ViT-B/16, Wav2Vec2,
+    cross-modal consistency and the gated fusion head require PyTorch and are not shipped to the browser.
   </div>
 </div>
 
@@ -265,6 +267,56 @@
   </div>
 </section>
 
+<!-- ================= NEURAL ================= -->
+<section id="neural">
+  <div class="sec-head">
+    <h2>Neural branch · DeiT-Small</h2>
+    <span class="hint">trained weights · INT8 ONNX · onnxruntime-web</span>
+  </div>
+
+  <div class="grid controls">
+    <div class="card">
+      <h3>1 · Load model</h3>
+      <p class="sub">23.3 MB quantised DeiT-Small. Downloaded once, cached by the browser, and every
+        inference runs locally — the image is never uploaded.</p>
+      <div class="row">
+        <button class="btn primary" id="nnLoad">Load model</button>
+        <span class="pill" id="nnState">not loaded</span>
+      </div>
+      <label class="drop" id="nnDrop" style="min-height:150px;margin-top:12px">
+        <input type="file" id="nnInput" accept="image/*" />
+        <div class="big">Drop an image for neural inference</div>
+        <div class="small">load the model first · 224×224 stretch resize</div>
+      </label>
+      <div class="row between" style="margin-top:12px">
+        <span class="small muted" id="nnMeta">No image analysed</span>
+        <span class="pill" id="nnLatency">—</span>
+      </div>
+    </div>
+
+    <div class="card verdict">
+      <h3>2 · Neural decision</h3>
+      <div class="label" id="nnVerdict">Model not loaded</div>
+      <div class="prob" id="nnProb">p(AI) = —</div>
+      <div class="gauge"><div class="fill" id="nnGauge"></div></div>
+      <div class="row between small muted"><span>real</span><span>AI-generated</span></div>
+
+      <table class="tbl" style="margin-top:10px">
+        <tbody>
+          <tr><td>Backend</td><td class="num" id="nnBackend">—</td></tr>
+          <tr><td>Weights</td><td class="num">INT8 · 23.3 MB</td></tr>
+          <tr><td>Checkpoint validation accuracy</td><td class="num">98.9 %</td></tr>
+          <tr><td>INT8 vs FP32, 33 test images</td><td class="num">100 % class agreement</td></tr>
+          <tr><td>Browser vs PyTorch, 33 test images</td><td class="num">100 % · mean |Δp| 0.018</td></tr>
+        </tbody>
+      </table>
+      <p class="small muted" style="margin:2px 0 0">
+        This is the trained neural branch; the sections above are the heuristic baseline.
+      </p>
+    </div>
+  </div>
+</section>
+
 <!-- ================= METHOD ================= -->
 <section id="method">
   <div class="sec-head">
@@ -282,6 +334,7 @@
           <tr><td>Image · blockiness / colour entropy</td><td class="num">pixel + histogram</td></tr>
           <tr><td>Audio · STFT / flatness / ZCR</td><td class="num">1024-pt Hann, hop 512</td></tr>
           <tr><td>Audio · centroid / roll-off / MFCC</td><td class="num">40 mel bands, DCT-II</td></tr>
+          <tr><td>DeiT-Small classifier (trained)</td><td class="num">INT8 ONNX · 23 MB</td></tr>
         </tbody>
       </table>
     </div>
@@ -913,6 +966,170 @@ $("audReset").addEventListener("click", () => {
 $("thr").addEventListener("input", () => {
   $("thrOut").textContent = parseFloat($("thr").value).toFixed(2);
   if (window.__lastImage) paintImageResult(window.__lastImage.h, window.__lastImage.out);
+});
+
+/* ============================================================
+   NEURAL BRANCH  (DeiT-Small, INT8 ONNX, onnxruntime-web)
+   ============================================================ */
+const NN_ORT_CDN = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.0/dist/";
+const NN_MODEL_URL = "./model/deit_aigc_int8.onnx";
+let nnSession = null, nnBackend = "";
+
+function nnStatus(text, color) {
+  const el = $("nnState");
+  el.textContent = text;
+  el.style.color = color || "var(--muted)";
+  el.style.borderColor = color || "var(--line)";
+}
+
+async function loadOrtRuntime() {
+  if (window.ort) return window.ort;
+  await new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = NN_ORT_CDN + "ort.min.js";
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("cannot load onnxruntime-web from CDN"));
+    document.head.appendChild(s);
+  });
+  if (!window.ort) throw new Error("onnxruntime-web global missing");
+  window.ort.env.wasm.wasmPaths = NN_ORT_CDN;
+  window.ort.env.wasm.numThreads = 1;
+  window.ort.env.logLevel = "fatal";
+  return window.ort;
+}
+
+async function loadNeuralModel() {
+  if (nnSession) return nnSession;
+  nnStatus("loading runtime…");
+  const ort = await loadOrtRuntime();
+  nnStatus("downloading 23 MB…");
+  const t0 = performance.now();
+  try {
+    nnSession = await ort.InferenceSession.create(NN_MODEL_URL, { executionProviders: ["webgpu"] });
+    nnBackend = "WebGPU";
+  } catch (e) {
+    nnSession = await ort.InferenceSession.create(NN_MODEL_URL, { executionProviders: ["wasm"] });
+    nnBackend = "WASM (CPU)";
+  }
+  const sec = ((performance.now() - t0) / 1000).toFixed(1);
+  nnStatus("ready · " + nnBackend, "var(--real)");
+  $("nnBackend").textContent = nnBackend;
+  $("nnVerdict").textContent = "Ready — drop an image";
+  $("nnVerdict").style.color = "var(--tx)";
+  $("nnMeta").textContent = `model ready in ${sec} s`;
+  return nnSession;
+}
+
+/* PIL-compatible bilinear resize (support-scaled triangle filter).
+   Matches torchvision T.Resize((224,224)) closely enough that browser and
+   PyTorch probabilities agree to ~1e-2. */
+function pilTaps(scale, dst, srcSize) {
+  const fs = Math.max(scale, 1), sup = fs;
+  const out = [];
+  for (let x = 0; x < dst; x++) {
+    const center = (x + 0.5) * scale;
+    let mn = Math.floor(center - sup + 0.5); if (mn < 0) mn = 0;
+    let mx = Math.floor(center + sup + 0.5); if (mx > srcSize) mx = srcSize;
+    const idx = [], w = []; let tot = 0;
+    for (let i = mn; i < mx; i++) {
+      const d = Math.abs((i - center + 0.5) / fs);
+      const wt = d < 1 ? 1 - d : 0;
+      if (wt > 0) { idx.push(i); w.push(wt); tot += wt; }
+    }
+    out.push({ idx, w, tot });
+  }
+  return out;
+}
+
+function pilResize(img, D) {
+  const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const src = ctx.getImageData(0, 0, W, H).data;
+
+  const tx = pilTaps(W / D, D, W), ty = pilTaps(H / D, D, H);
+  const mid = new Float32Array(D * H * 3);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < D; x++) {
+      const t = tx[x];
+      let r = 0, g = 0, b = 0;
+      for (let k = 0; k < t.idx.length; k++) {
+        const p = (y * W + t.idx[k]) * 4;
+        r += src[p] * t.w[k]; g += src[p + 1] * t.w[k]; b += src[p + 2] * t.w[k];
+      }
+      const q = (y * D + x) * 3;
+      mid[q] = r / t.tot; mid[q + 1] = g / t.tot; mid[q + 2] = b / t.tot;
+    }
+  }
+  const out = new Uint8Array(D * D * 3);
+  for (let y = 0; y < D; y++) {
+    const t = ty[y];
+    for (let x = 0; x < D; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let k = 0; k < t.idx.length; k++) {
+        const p = (t.idx[k] * D + x) * 3;
+        r += mid[p] * t.w[k]; g += mid[p + 1] * t.w[k]; b += mid[p + 2] * t.w[k];
+      }
+      const q = (y * D + x) * 3;
+      out[q] = Math.max(0, Math.min(255, Math.round(r / t.tot)));
+      out[q + 1] = Math.max(0, Math.min(255, Math.round(g / t.tot)));
+      out[q + 2] = Math.max(0, Math.min(255, Math.round(b / t.tot)));
+    }
+  }
+  return out;
+}
+
+function nnTensor(ort, img) {
+  const D = 224, n = D * D;
+  const rgb = pilResize(img, D);
+  const out = new Float32Array(3 * n);
+  for (let i = 0; i < n; i++) {
+    out[i] = rgb[i * 3] / 127.5 - 1;
+    out[n + i] = rgb[i * 3 + 1] / 127.5 - 1;
+    out[2 * n + i] = rgb[i * 3 + 2] / 127.5 - 1;
+  }
+  return new ort.Tensor("float32", out, [1, 3, D, D]);
+}
+
+async function runNeural(file) {
+  const session = await loadNeuralModel();
+  const ort = window.ort;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+  URL.revokeObjectURL(url);
+
+  const t0 = performance.now();
+  const out = await session.run({ input: nnTensor(ort, img) });
+  const logits = Array.from(out.logits.data);
+  const ms = Math.round(performance.now() - t0);
+
+  const mx = Math.max(...logits);
+  const ex = logits.map((v) => Math.exp(v - mx));
+  const sum = ex.reduce((a, b) => a + b, 0);
+  const pReal = ex[0] / sum, pAi = ex[1] / sum;
+
+  const isAI = pAi > 0.5;
+  $("nnVerdict").textContent = isAI ? "AI-generated" : "Real";
+  $("nnVerdict").style.color = isAI ? "var(--fake)" : "var(--real)";
+  $("nnProb").textContent = `p(AI) = ${pAi.toFixed(4)}  ·  p(real) = ${pReal.toFixed(4)}`;
+  $("nnGauge").style.width = (pAi * 100).toFixed(1) + "%";
+  $("nnLatency").textContent = ms + " ms · " + nnBackend;
+  $("nnMeta").textContent = `${file.name} · ${img.width}×${img.height} · ${(file.size / 1024).toFixed(0)} KB`;
+  window.__lastNeural = { pAi, pReal, logits, backend: nnBackend, ms };
+}
+
+$("nnLoad").addEventListener("click", () => {
+  loadNeuralModel().catch((e) => {
+    nnStatus("load failed", "var(--fake)");
+    $("nnMeta").textContent = "Load error: " + e.message;
+  });
+});
+
+dropZone($("nnDrop"), "nnInput", (f) => {
+  runNeural(f).catch((err) => { $("nnMeta").textContent = "Inference failed: " + err.message; });
 });
 </script>
 </body>

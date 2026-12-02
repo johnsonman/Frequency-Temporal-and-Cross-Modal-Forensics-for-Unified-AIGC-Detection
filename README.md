@@ -8,7 +8,9 @@ plus frequency-domain forensics, temporal aggregation and gated cross-modal fusi
 **Live demo:** <https://johnsonman.github.io/Frequency-Temporal-and-Cross-Modal-Forensics-for-Unified-AIGC-Detection/>
 — drop an image or an audio clip and the heuristic feature family (FFT ratio, SRM residual,
 local variance, blockiness, colour entropy, spectral flatness, ZCR, MFCC) is computed in the
-browser. No upload, no server; the neural branches still require PyTorch locally.
+browser. The **Neural** card additionally runs the trained DeiT-Small classifier as a 23 MB
+INT8 ONNX model through onnxruntime-web (WebGPU, WASM fallback). No upload, no server; CLIP
+ViT-B/16, Wav2Vec2 and the gated fusion head still require PyTorch locally.
 
 ---
 

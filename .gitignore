@@ -16,6 +16,7 @@ checkpoints/*
 *.pt
 *.pth
 *.onnx
+!docs/model/deit_aigc_int8.onnx
 *.safetensors
 *.npy
 

@@ -1,0 +1,25 @@
+{
+  "model": "ImageDetectorViT (timm deit_small_patch16_224)",
+  "checkpoint": "image_robust.pt",
+  "checkpoint_epoch": 1,
+  "checkpoint_val_acc": 0.9885574172456069,
+  "input": {
+    "size": 224,
+    "layout": "NCHW",
+    "color": "RGB",
+    "normalisation": "x/127.5 - 1  (mean=std=0.5)",
+    "resize": "stretch to 224x224"
+  },
+  "classes": [
+    "real",
+    "ai"
+  ],
+  "file_bytes": 23270473,
+  "parity": {
+    "max_abs_diff_fp32": 1e-06,
+    "max_abs_diff_int8": 0.024889,
+    "argmax_agreement_int8": 1.0,
+    "tested_images": 33
+  },
+  "exported_at": "2026-12-02"
+}
