@@ -1,5 +1,7 @@
 # Frequency-Temporal and Cross-Modal Forensics for Unified AIGC Detection
 
+**English** | [简体中文](README.zh-CN.md)
+
 A unified detector for AI-generated **images, videos and audio**, built on a shared CLIP backbone
 plus frequency-domain forensics, temporal aggregation and gated cross-modal fusion.
 
